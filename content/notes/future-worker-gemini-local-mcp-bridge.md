@@ -11,6 +11,8 @@ tags:
   - AI에이전트
 ---
 
+![Gemini 웹에서 Tailscale Funnel·OAuth 게이트웨이·MCP 백엔드를 거쳐 로컬 코드베이스와 Google Drive Visual QA로 연결되는 Future Worker 전체 아키텍처](../attachments/future-worker-gemini-local-mcp-bridge/future-worker-architecture.webp)
+
 웹 브라우저에서 Gemini와 설계를 토론하다 보면 늘 같은 벽에 부딪힙니다. 대화는 꽤 깊은 곳까지 왔는데, 정작 내 컴퓨터 안의 실제 코드와 테스트 결과를 보여주려면 파일을 일일이 복사해 붙여 넣어야 합니다. 그렇다고 로컬 터미널 에이전트에 모든 셸 권한을 통째로 맡기자니, 내가 보지 않는 사이에 엉뚱한 파일을 덮어쓰거나 명령을 실행할까 봐 마음이 편치 않습니다.
 
 **Future Worker**는 바로 이 지점에서 출발한 오픈소스(MIT) 로컬 MCP 브리지입니다. 웹 Gemini의 `Custom apps` 기능을 내 macOS·Windows 로컬 프로젝트와 연결해, 브라우저 안에서 코드를 직접 탐색·분석·수정하고, 빌드와 테스트를 돌리며, 실제 렌더링된 화면을 캡처해 **Visual QA**까지 마칠 수 있게 해 줍니다.
@@ -20,16 +22,6 @@ tags:
 ## 한눈에 보는 전체 구조
 
 Future Worker는 외부에서 접근하는 관문과 실제 로컬 파일을 다루는 백엔드를 깔끔하게 분리합니다. 복잡한 리버스 프록시 서버를 따로 세울 필요 없이 **Tailscale Funnel**로 1분 만에 HTTPS 종단점을 열 수 있고, 이미 Cloudflare Tunnel이나 Caddy·Nginx 같은 HTTPS 프록시가 있다면 그대로 `127.0.0.1:8798`에 물릴 수도 있습니다.
-
-```mermaid
-flowchart LR
-  G["Gemini Web<br/>(Custom App)"] -- "HTTPS + OAuth 2.0" --> T["Tailscale Funnel<br/>또는 HTTPS 프록시"]
-  T -- "Loopback :8798" --> GW["OAuth Gateway<br/>(SQLite + 1회용 설정 키)"]
-  GW -- "Internal Bearer" --> MCP["Future Worker MCP Backend<br/>(다중 워크스페이스 · 체크포인트 · 작업 큐)"]
-  MCP --> WS["로컬 프로젝트<br/>(읽기 · 패치 · Git · Bash)"]
-  MCP --> VQA["Visual QA 엔진<br/>(Playwright / 스크립트 · WebP)"]
-  VQA -- "rclone" --> GD["Google Drive<br/>(비공개 결과 폴더)"]
-```
 
 핵심 경계는 세 가지입니다.
 
@@ -46,6 +38,8 @@ flowchart LR
 ### 1. 4단계 최소 권한 모델
 
 처음 연결할 때는 기본값인 `1`(읽기 전용)로 시작해, 필요할 때만 단계를 높입니다. 권한 조합과 프로젝트 경로는 상태 디렉터리의 `instance.json`에 고정되므로, 실행 도중 슬쩍 권한을 올릴 수 없습니다.
+
+![읽기 전용에서 편집·이미지, Safe Bash, Full Bash로 이어지는 Future Worker 4단계 권한 및 안전 모델](../attachments/future-worker-gemini-local-mcp-bridge/future-worker-permission-model.webp)
 
 |  단계   | 모드                          | 허용 범위                                                                                                     | CLI 플래그                     |
 | :-----: | :---------------------------- | :------------------------------------------------------------------------------------------------------------ | :----------------------------- |
@@ -79,6 +73,8 @@ flowchart LR
 
 - **Chat 모드**: `inspect_workspace`와 `git` 도구로 코드베이스를 함께 뜯어보며 아키텍처를 토론하거나, 버그 원인을 좁히고 코드 리뷰를 받을 때 가장 쾌적합니다.
 - **Task 모드**: 여러 파일을 동시에 수정하고, `npm run build`와 `npm test`가 통과할 때까지 반복하며, 마지막에 `run_visual_qa`로 화면까지 검수하는 긴 자율 루프에 잘 맞습니다.
+
+![Gemini Task 모드에서 분석·SHA-256 원자적 패치·Safe Bash 빌드·Playwright WebP 캡처·Google Drive 시각 검증으로 순환하는 자율 UI 수정 루프](../attachments/future-worker-gemini-local-mcp-bridge/future-worker-visual-qa-loop.webp)
 
 예를 들어 Task 모드에서 이런 식으로 맡길 수 있습니다.
 
